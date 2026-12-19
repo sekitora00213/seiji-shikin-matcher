@@ -1,0 +1,8 @@
+﻿streamlit>=1.40
+google-genai>=1.20
+anthropic>=2.23
+openai>=3.74
+pydantic>=2.7
+PyMuPDF>=1.24
+pandas>=2.2
+python-dotenv>=1.0
