@@ -60,21 +60,20 @@ def doc_title(d: dict) -> str:
 # ---------------- サイドバー ----------------
 with st.sidebar:
     st.header("設定")
-    provider_key = st.selectbox(
-        "AIプロバイダ", list(PROVIDERS), format_func=lambda k: PROVIDERS[k].label,
-        index=list(PROVIDERS).index(os.getenv("EXTRACT_PROVIDER", "gemini"))
-        if os.getenv("EXTRACT_PROVIDER", "gemini") in PROVIDERS else 0,
-    )
+    ss.setdefault("provider", os.getenv("EXTRACT_PROVIDER", "gemini")
+                  if os.getenv("EXTRACT_PROVIDER", "gemini") in PROVIDERS else list(PROVIDERS)[0])
+    provider_key = st.selectbox("AIプロバイダ", list(PROVIDERS), format_func=lambda k: PROVIDERS[k].label,
+                                key="provider")
     prov = PROVIDERS[provider_key]
     provider_options: dict = {}
     if prov.is_local:
         from providers.local_ocr import ENGINES
 
         api_key = ""
+        ss.setdefault("ocr_engine", os.getenv("LOCAL_OCR_ENGINE", "textlayer")
+                      if os.getenv("LOCAL_OCR_ENGINE", "textlayer") in ENGINES else "textlayer")
         model = st.selectbox(
-            "OCRエンジン", list(ENGINES), format_func=lambda k: ENGINES[k],
-            index=list(ENGINES).index(os.getenv("LOCAL_OCR_ENGINE", "textlayer"))
-            if os.getenv("LOCAL_OCR_ENGINE", "textlayer") in ENGINES else 0,
+            "OCRエンジン", list(ENGINES), format_func=lambda k: ENGINES[k], key="ocr_engine",
             help="テキスト層: 電子作成PDF向け（OCRなし）。スキャン画像PDFは YomiToku / Tesseract を選択",
         )
         provider_options["side_mode"] = st.radio(
@@ -142,7 +141,42 @@ uploads = st.file_uploader(
     "報告書PDF（複数可：照合したい団体の報告書を、前後の年度も含めてまとめて選択）",
     type=["pdf"], accept_multiple_files=True, key="uploads",
 )
+
+
+def _load_samples() -> None:
+    """架空の報告書を読み込み、APIキー不要のローカルOCR（テキスト層）に切り替える。"""
+    ss.sample_on = True
+    ss.provider = "local"
+    ss.ocr_engine = "textlayer"
+
+
+ss.setdefault("sample_on", False)
+sc1, sc2 = st.columns([1, 3])
+if not ss.sample_on:
+    sc1.button("サンプルで試す", on_click=_load_samples,
+               help="架空の団体の報告書6件を読み込みます。APIキー不要（ローカルOCR・テキスト層で抽出）で、"
+                    "外部には何も送信しません。")
+    sc2.caption("手元にPDFがなくても、架空の報告書で抽出 → 照合 → 原本表示を試せます。")
+else:
+    sc1.button("サンプルを外す", on_click=lambda: ss.update(sample_on=False))
+    sc2.caption("サンプル（架空の団体・人物）を読み込み中です。団体名・年度は入力済みなので、"
+                "下の「明細を抽出（ローカルOCR）」を押してください。1対1の一致、年度またぎ、分割支払いの合算、"
+                "訂正報告書による差し替え、照合対象外の明細を確認できます。")
+
 present: set[str] = set()
+if ss.sample_on:
+    if "sample_pdfs" not in ss:  # PDFの生成日時が埋め込まれるため、1回だけ作って同じバイト列を使い回す
+        from samples import build_samples
+
+        ss.sample_pdfs = build_samples()
+    for s, data in ss.sample_pdfs:
+        h = file_hash(data)
+        present.add(h)
+        if h not in ss.docs:
+            ss.doc_seq += 1
+            ss.docs[h] = {"id": f"D{ss.doc_seq}", "name": s.name, "data": data, "hash": h,
+                          "pages": cached_page_count(h, data), "org": s.org, "year": s.year,
+                          "start": 1, "end": cached_page_count(h, data), "records": None}
 for up in uploads or []:
     data = up.getvalue()
     h = file_hash(data)
@@ -163,7 +197,8 @@ for h in [h for h in ss.docs if h not in present]:  # 選択から外したフ�
 docs: list[dict] = list(ss.docs.values())
 id_to_doc = {d["id"]: d for d in docs}
 if not docs:
-    st.info("報告書PDFを選択してください。同じ団体の複数年度分は、団体名を同じにすると1つの団体としてまとめて照合します。")
+    st.info("報告書PDFを選択してください（または「サンプルで試す」）。同じ団体の複数年度分は、団体名を同じにすると"
+            "1つの団体としてまとめて照合します。")
     st.stop()
 
 st.caption("各PDFに団体名（必須）・年度・抽出ページ範囲を入力してください。"
@@ -292,9 +327,24 @@ if len(docs) >= 2:
                 corrections[d["id"]] = Supersede(tgt, pages)
 
 # ---------------- 抽出 ----------------
-bcol1, bcol2 = st.columns([1, 3])
-run_targets = bcol1.radio("抽出対象", ["未抽出のみ", "すべて"], horizontal=True)
-if bcol2.button("明細を抽出（ローカルOCR）" if prov.is_local else "AIで明細を抽出", type="primary"):
+run_targets = st.radio("抽出対象", ["未抽出のみ", "すべて"], horizontal=True)
+_planned = [d for d in docs if run_targets == "すべて" or d["records"] is None]
+_planned_pages = sum(d["end"] - d["start"] + 1 for d in _planned if d["end"] >= d["start"])
+consent = True
+if prov.is_local:
+    st.caption(f"抽出対象: {len(_planned)} 件・{_planned_pages} ページ。PDFはこのPC内で処理し、外部には送信しません。")
+elif _planned:
+    _price = getattr(prov.module, "PRICE_PER_PAGE_JPY", None) if model == prov.default_model else None
+    st.info(
+        f"**送信の確認**：抽出対象 {len(_planned)} 件・計 {_planned_pages} ページの画像を **{prov.label}（{model}）** に送信します。"
+        "報告書には個人の寄附者の氏名・住所が含まれることがあります。送信したデータの扱いは各社の規約に従います。"
+        + (f"\n\n費用の目安：約 {_planned_pages * _price[0]:,}〜{_planned_pages * _price[1]:,} 円"
+           f"（1ページあたり {_price[0]}〜{_price[1]} 円。表の密度で変わります）" if _price else
+           "\n\n費用は各社の料金表で確認してください。")
+    )
+    consent = st.checkbox(f"上記の内容で {prov.label} に送信する", key=f"consent_{provider_key}")
+if st.button("明細を抽出（ローカルOCR）" if prov.is_local else "AIで明細を抽出", type="primary",
+                disabled=not consent):
     targets = [d for d in docs if run_targets == "すべて" or d["records"] is None]
     if not api_key and not prov.key_optional:
         st.error(f"{prov.label} のAPIキーを入力してください。")

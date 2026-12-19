@@ -13,6 +13,8 @@ from models import ExtractionResult
 
 DEFAULT_MODEL = "claude-opus-5-5"
 ENV_KEY = "ANTHROPIC_API_KEY"
+# 費用の目安（既定モデル・1ページあたり円）。実報告書10頁の試行と料金表（入力$4/出力$20 per 1M tokens）からの概算
+PRICE_PER_PAGE_JPY = (5, 15)
 
 
 class ProviderRefusal(RuntimeError):
