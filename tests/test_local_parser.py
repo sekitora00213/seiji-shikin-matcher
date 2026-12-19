@@ -64,3 +64,8 @@ def test_textlayer_empty_raises():
         assert "埋め込みテキスト" in str(e)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_skip_lump_sum_rows():
+    rows = parse_page_lines([["その他の支出 30,000円", "寄附 令和7年1月5日 山田太郎 50,000円"]], side_mode="expense")
+    assert [r.amount_yen for r in rows] == [50000]

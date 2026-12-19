@@ -21,7 +21,7 @@ class ExtractedRow(BaseModel):
     side: Side = Field(description="収入明細なら income、支出明細なら expense")
     form_category: str = Field(description="様式・区分名（例：寄附、政党交付金、本部又は支部から供与された交付金、政治活動費、寄附・交付金）")
     date: str = Field(description="西暦 YYYY-MM-DD。和暦は西暦に変換。不明なら空文字。")
-    counterparty: str = Field(description="相手先（寄附者・支出先）の名称。判読できない場合は [判読不明]")
+    counterparty: str = Field(description="相手先（寄附者・支出先）の名称。相手先の欄がない様式や空欄の行は空文字（行事名・摘要は note へ）。判読できない場合は [判読不明]")
     amount_yen: int = Field(description="金額（円、整数）。判読できない場合は 0")
     note: str = Field(description="住所・備考。取消線・訂正印がある場合はその旨を明記。なければ空文字。")
     uncertain_note: str = Field(description="読み取りに自信がない箇所とその理由。なければ空文字。")

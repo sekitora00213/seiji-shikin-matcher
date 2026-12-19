@@ -18,7 +18,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from matcher import name_similarity, normalize_name
+from matcher import name_similarity as _sim, normalize_name
+
+
+def name_similarity(a: str, b: str) -> float:
+    """評価用：両方とも空欄（相手先の欄がない様式）なら一致とみなす。"""
+    if not normalize_name(a) and not normalize_name(b):
+        return 1.0
+    return _sim(a, b)
 
 COLS = ["doc_label", "page_number", "side", "date", "counterparty", "amount_yen", "note"]
 

@@ -24,3 +24,11 @@ def test_score():
     assert [p.counterparty for p in res["_extra"]] == ["合計"]
     assert res["金額の正答率"] == round(2 / 3, 3) and res["日付の正答率"] == round(2 / 3, 3)
     assert res["3項目すべて正しい率（正解全体に対して）"] == 0.25
+
+
+def test_blank_counterparty_counts_as_match():
+    truth = [r(3, "", "", 77000)]
+    res = score(truth, [r(3, "", "", 77000)])
+    assert res["3項目すべて正しい率（正解全体に対して）"] == 1.0
+    res = score(truth, [r(3, "", "新年会", 77000)])
+    assert res["相手先の完全一致率"] == 0.0
