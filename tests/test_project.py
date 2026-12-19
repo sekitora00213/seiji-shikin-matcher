@@ -61,3 +61,25 @@ def test_multi_org_multi_year():
         "山田太郎後援会 → 山田太郎政経研究会",
         "山田太郎政経研究会 → 〇〇党〇〇県第1選挙区支部",
     }
+
+
+def test_similar_branch_names_are_different_orgs():
+    """共通部分が長い別の支部を照合相手と取り違えない（番号違い・地域違い）。"""
+    hq, b2, b15 = "架空党本部", "架空党参議院比例区第2総支部", "架空党参議院比例区第15総支部"
+    assert org_similarity("架空党参議院比例区第18総支部", b15) < 0.6
+    assert org_similarity("架空党静岡県参議院選挙区第2総支部", b2) < 0.6
+    # 表記ゆれは同じ団体のまま
+    assert org_similarity("架空党参院比例区第2総支部", b2) >= 0.9
+    assert org_similarity("架空党参議院比例区第２総支部", b2) == 1.0
+    recs = {
+        "hq": [
+            rec("H", "expense", "2025-03-14", b15, 3000000),
+            rec("H", "expense", "2025-03-14", "架空党参議院比例区第18総支部", 3000000),
+            rec("H", "expense", "2025-03-14", "架空党青森県第2区総支部", 300000),
+        ],
+        "b15": [rec("B", "income", "2025-03-14", hq, 3000000)],
+        "b2": [],
+    }
+    results, info = run_project_matching(recs, {"hq": hq, "b2": b2, "b15": b15}, MatchParams())
+    assert [m.status for m in results] == [STATUS_MATCH]
+    assert len(info["out_of_scope"]) == 2

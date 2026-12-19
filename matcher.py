@@ -57,9 +57,31 @@ def split_aliases(spec: str) -> list[str]:
     return [n.strip() for n in ALIAS_SEP.split(spec or "") if n.strip()]
 
 
+ORG_MAX_DIFF_CHARS = 4  # これより多く文字が違う団体名は別団体とみなす
+ORG_DIFFERENT_CAP = 0.5  # 別団体とみなしたときの類似度の上限（prefilter_threshold 未満）
+
+
+def _org_name_similarity(name: str, org: str) -> float:
+    """団体名どうしの類似度。
+
+    「国民民主党…第15総支部」と「…第18総支部」のように共通部分が長い別団体は、
+    文字列の類似度だけだと高く出る。包含関係にない名前で、番号が違うか、
+    違う文字が ORG_MAX_DIFF_CHARS より多ければ別団体として上限をかける。
+    表記ゆれ（参院/参議院、全角数字、空白）は数文字の差なのでそのまま通る。
+    """
+    s = name_similarity(name, org)
+    a, b = normalize_name(name), normalize_name(org)
+    if s >= 1.0 or not a or not b or a in b or b in a:
+        return s
+    same = sum(m.size for m in SequenceMatcher(None, a, b).get_matching_blocks())
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b) or (len(a) - same) + (len(b) - same) > ORG_MAX_DIFF_CHARS:
+        return min(s, ORG_DIFFERENT_CAP)
+    return s
+
+
 def org_similarity(name: str, org_spec: str) -> float:
     """相手先名と団体（別名込み）の類似度の最大値。"""
-    return max((name_similarity(name, n) for n in split_aliases(org_spec)), default=0.0)
+    return max((_org_name_similarity(name, n) for n in split_aliases(org_spec)), default=0.0)
 
 
 def name_similarity(a: str, b: str) -> float:
